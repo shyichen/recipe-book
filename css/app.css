@@ -56,8 +56,19 @@ body.no-tabbar #tabbar { display: none; }
 .tb-btn.icon { font-size: 22px; color: var(--ink); }
 .tb-btn.strong { font-weight: 600; }
 .page-head { padding: 14px 16px 6px; }
+.page-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .page-head h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: .5px; }
 .page-head .sub { color: var(--ink3); font-size: 13px; }
+.sync-pill {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 99px;
+  font-size: 12px; background: #fff; border: 1px solid var(--line); color: var(--ink2); white-space: nowrap;
+}
+.sync-pill.ok { background: var(--green-soft); border-color: #bfe5ca; color: #267340; }
+.sync-pill.err { background: #fde8e8; border-color: #f5c2c2; color: #c53030; }
+.sync-box { padding: 14px; }
+.sync-status-line { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+.qr-wrap { display: flex; flex-direction: column; align-items: center; padding: 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line); margin: 10px 0; }
+.code-box { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; outline: none; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 14px; word-break: break-all; }
 
 /* ---------- common ---------- */
 .wrap { padding: 0 16px; }

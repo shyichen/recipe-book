@@ -1,5 +1,5 @@
 // 离线缓存 Service Worker：在手机没网或厨房信号弱时也能正常打开和做菜
-const CACHE = 'recipe-book-v2';
+const CACHE = 'recipe-book-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,8 @@ const ASSETS = [
   './js/store.js',
   './js/ui.js',
   './js/picker.js',
+  './js/qr.js',
+  './js/sync.js',
   './js/data/ingredients.js',
   './js/data/recipes.js',
   './js/data/illustrations.js',

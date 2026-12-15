@@ -1,8 +1,16 @@
 import { listRecipes, matchRecipe, totalSec, state } from '../store.js';
-import { esc, fmtDur, thumbStyle, thumbText } from '../ui.js';
+import { syncStatus, onSyncStatus, syncNow } from '../sync.js';
+import { esc, fmtDur, thumbStyle, thumbText, toast, go } from '../ui.js';
 
 // 每个列表记住自己的筛选条件
 const filters = { ref: { q: '', tag: '' }, mine: { q: '', tag: '' } };
+
+function syncPillHTML() {
+  if (!syncStatus.enabled) return `<button class="sync-pill" data-gopair>☁️ 开启同步</button>`;
+  if (syncStatus.busy) return `<button class="sync-pill" data-syncnow>🔄 同步中…</button>`;
+  if (syncStatus.error) return `<button class="sync-pill err" data-syncnow>⚠️ 点此重试</button>`;
+  return `<button class="sync-pill ok" data-syncnow>☁️ 已云同步</button>`;
+}
 
 export function render(root, [source]) {
   const f = filters[source];
@@ -17,7 +25,10 @@ export function render(root, [source]) {
 
   root.innerHTML = `
     <div class="page-head">
-      <h1>${source === 'ref' ? '参考菜谱' : '我的菜谱'}</h1>
+      <div class="page-head-row">
+        <h1>${source === 'ref' ? '参考菜谱' : '我的菜谱'}</h1>
+        <span data-syncslot>${syncPillHTML()}</span>
+      </div>
       <div class="sub">${source === 'ref' ? '经典家常做法，可以复制到“我的”再改成自己的口味' : '自己记录、调整过的菜谱'}</div>
     </div>
     <div class="search-box">🔍<input type="search" placeholder="菜名 / 食材 / 标签" value="${esc(f.q)}" data-q><button class="x" data-clear style="${f.q ? '' : 'display:none'}">✕</button></div>
@@ -54,11 +65,23 @@ export function render(root, [source]) {
   const clearBtn = root.querySelector('[data-clear]');
   input.addEventListener('input', () => { f.q = input.value; clearBtn.style.display = f.q ? '' : 'none'; draw(); });
   clearBtn.addEventListener('click', () => { f.q = ''; input.value = ''; clearBtn.style.display = 'none'; draw(); });
-  root.addEventListener('click', (e) => {
+  root.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-gopair]')) { go('#/more'); return; }
+    if (e.target.closest('[data-syncnow]')) {
+      const ok = await syncNow({ forceFull: true });
+      if (ok) toast('已与云端同步');
+      else if (syncStatus.error) toast(syncStatus.error);
+      return;
+    }
     const chip = e.target.closest('[data-tag]');
     if (!chip) return;
     f.tag = chip.dataset.tag;
     root.querySelectorAll('[data-tag]').forEach((c) => c.classList.toggle('on', c.dataset.tag === f.tag));
     draw();
+  });
+
+  const syncSlot = root.querySelector('[data-syncslot]');
+  return onSyncStatus(() => {
+    if (syncSlot) syncSlot.innerHTML = syncPillHTML();
   });
 }

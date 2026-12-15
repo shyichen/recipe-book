@@ -82,8 +82,8 @@ export function openSheet({ title = '', right = null, onClose = null } = {}) {
   return { el, body: el.querySelector('.sh-body'), close };
 }
 
-/** 压缩图片为 JPEG dataURL，最长边 maxSize 像素 */
-export function compressImage(file, maxSize = 1080, quality = 0.75) {
+/** 压缩图片为 JPEG dataURL，自动控制体积在约 220KB 以内便于云同步 */
+export function compressImage(file, maxSize = 960, quality = 0.72) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -94,7 +94,9 @@ export function compressImage(file, maxSize = 1080, quality = 0.75) {
       c.width = w; c.height = h;
       c.getContext('2d').drawImage(img, 0, 0, w, h);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', quality));
+      let out = c.toDataURL('image/jpeg', quality);
+      if (out.length > 320000) out = c.toDataURL('image/jpeg', 0.55);
+      resolve(out);
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片读取失败')); };
     img.src = url;
