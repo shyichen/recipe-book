@@ -49,9 +49,12 @@ export function render(root) {
     const shownLogs = showAllLogs ? logs : logs.slice(0, 5);
 
     root.innerHTML = `
-      <div class="page-head">
-        <h1>更多</h1>
-        <div class="sub">两人云同步、做菜记录与数据备份</div>
+      <div class="page-head" style="display:flex;align-items:center;gap:12px">
+        <img src="icons/icon-180.png?v=2" alt="" style="width:48px;height:48px;border-radius:12px;box-shadow:0 2px 6px rgba(0,0,0,.1);flex:none">
+        <div>
+          <h1 style="font-size:24px">张关刘recipe</h1>
+          <div class="sub">两人云同步、做菜记录与数据备份</div>
+        </div>
       </div>
 
       <div class="section">
@@ -182,7 +185,7 @@ export function render(root) {
         const json = JSON.stringify(data, null, 2);
         const d = new Date();
         const pad = (n) => String(n).padStart(2, '0');
-        const fname = `家常菜谱备份-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
+        const fname = `张关刘recipe备份-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
         const blob = new Blob([json], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -311,7 +314,7 @@ function openPairInviteSheet() {
         <b>方式一（最推荐 · 适合已添加到主屏幕的 iPhone）</b>
         <div class="muted" style="font-size:13px;margin:4px 0 10px">
           1. 点下方按钮复制配对口令，通过微信发给对方（或文件传输助手）；<br>
-          2. 对方从 iPhone 桌面点 <b>「家常菜谱」图标</b> 打开 → 进 <b>更多</b> → 点 <b>「📲 粘贴配对口令」</b> 即可永久连通！
+          2. 对方从 iPhone 桌面点 <b>「张关刘recipe」图标</b> 打开 → 进 <b>更多</b> → 点 <b>「📲 粘贴配对口令」</b> 即可永久连通！
         </div>
         <button class="btn primary block" data-copycode>📋 一键复制配对口令</button>
       </div>

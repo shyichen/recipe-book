@@ -300,7 +300,8 @@ export async function connectSync(rawInput) {
     if (!listRes.ok) throw new Error(`连接 GitHub 失败 (${listRes.status})`);
     const list = await listRes.json();
     const existing = Array.isArray(list) && list.find((g) =>
-      (g.description && g.description.includes(GIST_MARKER)) || (g.files && g.files[STATE_FILE] && g.description?.includes('家常菜谱'))
+      (g.description && g.description.includes(GIST_MARKER)) ||
+      (g.files && g.files[STATE_FILE] && (g.description?.includes('家常菜谱') || g.description?.includes('张关刘recipe')))
     );
 
     if (existing) {
@@ -313,7 +314,7 @@ export async function connectSync(rawInput) {
         method: 'POST',
         token,
         body: {
-          description: `家常菜谱-私密云同步库 (${GIST_MARKER})`,
+          description: `张关刘recipe-私密云同步库 (${GIST_MARKER})`,
           public: false,
           files,
         },
