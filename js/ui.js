@@ -1,4 +1,6 @@
 // 通用界面工具
+import { dishSvgUrl } from './data/illustrations.js';
+
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function fmtDur(sec) {
@@ -30,18 +32,16 @@ export function fmtDate(ts) {
 
 export const stars = (n) => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
 
-/** 没有照片时用菜名首字+颜色生成占位图 */
-function hue(name) {
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return h;
-}
+/** 没有实拍照片时，优先使用专属菜品矢量示意图 */
 export function thumbStyle(r) {
-  if (r.photo) return `background-image:url(${r.photo})`;
-  const h = hue(r.name || '?');
+  if (r.photo) return `background-image:url('${r.photo}')`;
+  const illus = dishSvgUrl(r);
+  if (illus) return `background-image:url('${illus}')`;
+  let h = 0;
+  for (const c of (r.name || '?')) h = (h * 31 + c.charCodeAt(0)) % 360;
   return `background-image:linear-gradient(135deg,hsl(${h},62%,66%),hsl(${(h + 30) % 360},58%,54%))`;
 }
-export const thumbText = (r) => (r.photo ? '' : esc((r.name || '?').slice(0, 1)));
+export const thumbText = (r) => (r.photo || dishSvgUrl(r) ? '' : esc((r.name || '?').slice(0, 1)));
 
 let toastTimer;
 export function toast(msg) {
