@@ -1,9 +1,9 @@
 {
   "name": "张关刘recipe",
   "short_name": "张关刘recipe",
-  "description": "张关刘专属家庭菜谱、按步骤计时做菜",
+  "description": "张关刘专属私房菜谱与标准化做菜流程",
   "lang": "zh-CN",
-  "start_url": "./",
+  "start_url": "./#/mine",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

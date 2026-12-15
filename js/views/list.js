@@ -2,8 +2,8 @@ import { listRecipes, matchRecipe, totalSec, state } from '../store.js';
 import { syncStatus, onSyncStatus, syncNow } from '../sync.js';
 import { esc, fmtDur, thumbStyle, thumbText, toast, go } from '../ui.js';
 
-// 每个列表记住自己的筛选条件
 const filters = { ref: { q: '', tag: '' }, mine: { q: '', tag: '' } };
+const PAGE_SIZE = 40;
 
 function syncPillHTML() {
   if (!syncStatus.enabled) return `<button class="sync-pill" data-gopair>☁️ 开启同步</button>`;
@@ -12,7 +12,19 @@ function syncPillHTML() {
   return `<button class="sync-pill ok" data-syncnow>☁️ 已云同步</button>`;
 }
 
+function cardHTML(r, lastCooked) {
+  const t = totalSec(r);
+  const cooked = lastCooked[r.id];
+  return `<a class="card rcard" href="#/r/${r.id}">
+    <div class="thumb" style="${thumbStyle(r)}">${thumbText(r)}${t ? `<span class="t-time">⏱ ${fmtDur(t)}</span>` : ''}</div>
+    <div class="rc-body">
+      <div class="rc-name">${esc(r.name)}</div>
+      <div class="rc-meta">${cooked ? '✅ 做过 · ' : ''}${r.ingredients.length}种用料 · ${r.steps.length}步</div>
+    </div></a>`;
+}
+
 export function render(root, [source]) {
+  const isMine = source === 'mine';
   const f = filters[source];
   const all = listRecipes(source);
   const tagCount = {};
@@ -23,48 +35,83 @@ export function render(root, [source]) {
   const lastCooked = {};
   state.logs.forEach((l) => { lastCooked[l.recipeId] = Math.max(lastCooked[l.recipeId] || 0, l.date); });
 
+  const title = isMine ? '私房菜谱' : '经典菜典';
+  const sub = isMine
+    ? (all.length ? `已收录 ${all.length} 道张关刘自家配方与标准流程` : '记录属于你们两人的独家口味、下料顺序与火候时长')
+    : `精选 ${all.length} 道八大菜系与家常标准配方，可一键收入私房改编`;
+
   root.innerHTML = `
     <div class="page-head">
       <div class="page-head-row">
-        <h1>${source === 'ref' ? '参考菜谱' : '我的菜谱'}</h1>
+        <h1>${title}</h1>
         <span data-syncslot>${syncPillHTML()}</span>
       </div>
-      <div class="sub">${source === 'ref' ? '经典家常做法，可以复制到“我的”再改成自己的口味' : '自己记录、调整过的菜谱'}</div>
+      <div class="sub">${sub}</div>
     </div>
-    <div class="search-box">🔍<input type="search" placeholder="菜名 / 食材 / 标签" value="${esc(f.q)}" data-q><button class="x" data-clear style="${f.q ? '' : 'display:none'}">✕</button></div>
-    ${tags.length ? `<div class="chips">
-      <button class="chip ${!f.tag ? 'on' : ''}" data-tag="">全部</button>
-      ${tags.map((t) => `<button class="chip ${f.tag === t ? 'on' : ''}" data-tag="${esc(t)}">${esc(t)}</button>`).join('')}
-    </div>` : ''}
+    ${(!isMine || all.length) ? `
+      <div class="search-box">🔍<input type="search" placeholder="${isMine ? '搜自家菜名 / 食材 / 标签' : '在 150 道菜典中搜菜名 / 食材 / 菜系'}" value="${esc(f.q)}" data-q><button class="x" data-clear style="${f.q ? '' : 'display:none'}">✕</button></div>
+      ${tags.length ? `<div class="chips">
+        <button class="chip ${!f.tag ? 'on' : ''}" data-tag="">全部 (${all.length})</button>
+        ${tags.map((t) => `<button class="chip ${f.tag === t ? 'on' : ''}" data-tag="${esc(t)}">${esc(t)} <small style="opacity:.7">${tagCount[t]}</small></button>`).join('')}
+      </div>` : ''}
+    ` : ''}
     <div data-grid></div>
-    ${source === 'mine' ? '<a class="fab" href="#/edit/new">＋</a>' : ''}
+    ${isMine && all.length ? '<a class="fab" href="#/edit/new" title="记录新私房菜">＋</a>' : ''}
   `;
 
   const grid = root.querySelector('[data-grid]');
+  let shownLimit = PAGE_SIZE;
+  let io = null;
+
+  const disconnectIO = () => { if (io) { io.disconnect(); io = null; } };
+
   const draw = () => {
-    const items = all.filter((r) => (!f.tag || (r.tags || []).includes(f.tag)) && matchRecipe(r, f.q));
-    if (!all.length && source === 'mine') {
-      grid.innerHTML = `<div class="empty"><div class="big">📝</div>还没有自己的菜谱<br>点右下角 <b>＋</b> 新建<br>或者在“参考”里打开一道菜，点“复制到我的”</div>`;
+    disconnectIO();
+    if (!all.length && isMine) {
+      grid.innerHTML = `
+        <div class="card welcome-card">
+          <img class="w-ico" src="icons/icon-180.png?v=2" alt="">
+          <h2>开启张关刘的私房菜谱本</h2>
+          <p>把每次做顺手的下锅先后顺序、油盐勺数和火候时长记下来，下次谁掌勺都能稳定复刻好味道。</p>
+          <div class="welcome-actions">
+            <a class="btn primary big block" href="#/edit/new">✍️ 记录第一道私房菜</a>
+            <a class="btn block" href="#/ref">📚 去「经典菜典」挑一道导入改编</a>
+          </div>
+        </div>`;
       return;
     }
-    if (!items.length) { grid.innerHTML = `<div class="empty"><div class="big">🤔</div>没有找到匹配的菜谱</div>`; return; }
-    grid.innerHTML = `<div class="rgrid">${items.map((r) => {
-      const t = totalSec(r);
-      const cooked = lastCooked[r.id];
-      return `<a class="card rcard" href="#/r/${r.id}">
-        <div class="thumb" style="${thumbStyle(r)}">${thumbText(r)}${t ? `<span class="t-time">⏱ ${fmtDur(t)}</span>` : ''}</div>
-        <div class="rc-body">
-          <div class="rc-name">${esc(r.name)}</div>
-          <div class="rc-meta">${cooked ? '✅ 做过 · ' : ''}${r.ingredients.length}种食材 · ${r.steps.length}步</div>
-        </div></a>`;
-    }).join('')}</div>`;
+
+    const items = all.filter((r) => (!f.tag || (r.tags || []).includes(f.tag)) && matchRecipe(r, f.q));
+    if (!items.length) {
+      grid.innerHTML = `<div class="empty"><div class="big">🤔</div>没有找到匹配的菜谱</div>`;
+      return;
+    }
+
+    const slice = items.slice(0, shownLimit);
+    const remain = items.length - slice.length;
+    grid.innerHTML = `<div class="rgrid">${slice.map((r) => cardHTML(r, lastCooked)).join('')}</div>` +
+      (remain > 0 ? `<div class="wrap" style="padding-bottom:12px" data-more-wrap><button class="btn block" data-more>显示更多菜谱（还有 ${remain} 道）</button></div>` : '');
+
+    const moreWrap = grid.querySelector('[data-more-wrap]');
+    if (moreWrap && 'IntersectionObserver' in window) {
+      io = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          shownLimit += PAGE_SIZE;
+          draw();
+        }
+      }, { rootMargin: '240px' });
+      io.observe(moreWrap);
+    }
   };
   draw();
 
   const input = root.querySelector('[data-q]');
   const clearBtn = root.querySelector('[data-clear]');
-  input.addEventListener('input', () => { f.q = input.value; clearBtn.style.display = f.q ? '' : 'none'; draw(); });
-  clearBtn.addEventListener('click', () => { f.q = ''; input.value = ''; clearBtn.style.display = 'none'; draw(); });
+  if (input) {
+    input.addEventListener('input', () => { f.q = input.value; shownLimit = PAGE_SIZE; clearBtn.style.display = f.q ? '' : 'none'; draw(); });
+    clearBtn.addEventListener('click', () => { f.q = ''; shownLimit = PAGE_SIZE; input.value = ''; clearBtn.style.display = 'none'; draw(); });
+  }
+
   root.addEventListener('click', async (e) => {
     if (e.target.closest('[data-gopair]')) { go('#/more'); return; }
     if (e.target.closest('[data-syncnow]')) {
@@ -73,15 +120,22 @@ export function render(root, [source]) {
       else if (syncStatus.error) toast(syncStatus.error);
       return;
     }
+    if (e.target.closest('[data-more]')) {
+      shownLimit += PAGE_SIZE;
+      draw();
+      return;
+    }
     const chip = e.target.closest('[data-tag]');
     if (!chip) return;
     f.tag = chip.dataset.tag;
+    shownLimit = PAGE_SIZE;
     root.querySelectorAll('[data-tag]').forEach((c) => c.classList.toggle('on', c.dataset.tag === f.tag));
     draw();
   });
 
   const syncSlot = root.querySelector('[data-syncslot]');
-  return onSyncStatus(() => {
+  const unsub = onSyncStatus(() => {
     if (syncSlot) syncSlot.innerHTML = syncPillHTML();
   });
+  return () => { disconnectIO(); unsub(); };
 }

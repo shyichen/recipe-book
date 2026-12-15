@@ -2,7 +2,7 @@ import { state, matchRecipe, totalSec, isSeasoning, ingEmoji, setPantry } from '
 import { esc, fmtDur, thumbStyle, thumbText } from '../ui.js';
 import { openIngredientPicker } from '../picker.js';
 
-let mode = 'name'; // 'name' 搜菜谱 | 'pantry' 冰箱里有什么
+let mode = 'pantry'; // 默认打开核心特色“冰箱选菜” | 'name' 全局搜菜谱
 let query = '';
 
 // 食材名“模糊相等”：豆腐≈嫩豆腐，葱≈小葱
@@ -13,14 +13,14 @@ function rowHTML(r, sub) {
   const t = totalSec(r);
   return `<a class="res-row" href="#/r/${r.id}">
     <div class="thumb" style="${thumbStyle(r)}">${thumbText(r)}</div>
-    <div class="rr-body"><div class="rr-name">${esc(r.name)} <small class="${r.source === 'ref' ? 'src-ref' : 'src-mine'}">${r.source === 'ref' ? '参考' : '我的'}</small></div>
+    <div class="rr-body"><div class="rr-name">${esc(r.name)} <small class="${r.source === 'ref' ? 'src-ref' : 'src-mine'}">${r.source === 'ref' ? '经典菜典' : '私房菜'}</small></div>
     <div class="rr-sub">${sub || ((t ? '⏱ ' + fmtDur(t) + ' · ' : '') + (r.tags || []).join(' · '))}</div></div></a>`;
 }
 
 export function render(root) {
   root.innerHTML = `
-    <div class="page-head"><h1>搜索</h1></div>
-    <div class="seg-wide"><button data-mode="name">🔍 搜菜谱</button><button data-mode="pantry">🧊 冰箱里有什么</button></div>
+    <div class="page-head"><h1>冰箱与找菜</h1><div class="sub">按家里现有食材挑菜，或跨全部菜谱检索</div></div>
+    <div class="seg-wide"><button data-mode="pantry">🧊 冰箱里有什么</button><button data-mode="name">🔍 全局搜菜</button></div>
     <div data-body></div>`;
   const body = root.querySelector('[data-body]');
 

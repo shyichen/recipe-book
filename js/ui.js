@@ -106,5 +106,5 @@ export function compressImage(file, maxSize = 960, quality = 0.72) {
 export const go = (hash) => { location.hash = hash; };
 export const back = (fallback) => {
   if (history.length > 1 && window.__navCount > 1) history.back();
-  else location.replace(fallback || '#/ref');
+  else location.replace(fallback || '#/mine');
 };

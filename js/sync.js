@@ -47,7 +47,8 @@ function photoHash(s) {
 
 function buildCloudPayload(knownRemoteFiles = new Set()) {
   const neededPhotos = new Map();
-  const recipes = state.recipes.map((r) => {
+  // 仅上传用户私房菜谱与被编辑过的菜典条目，未改动的 150 道内置菜典不占任何云同步体积
+  const recipes = state.userRecipes.map((r) => {
     if (r.photo && r.photo.startsWith('data:')) {
       const pf = `photo_${r.id}_${photoHash(r.photo)}.txt`;
       neededPhotos.set(pf, r.photo);
@@ -98,7 +99,7 @@ async function hydrateRemoteState(gist) {
 
   // 本地已有同指纹图片直接复用，否则从 Gist 文件还原
   const localPhotos = new Map();
-  for (const lr of state.recipes) {
+  for (const lr of state.userRecipes) {
     if (lr.photo && lr.photo.startsWith('data:')) {
       localPhotos.set(`photo_${lr.id}_${photoHash(lr.photo)}.txt`, lr.photo);
     }

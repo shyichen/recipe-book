@@ -1,5 +1,5 @@
-// 离线缓存 Service Worker：在手机没网或厨房信号弱时也能正常打开和做菜
-const CACHE = 'recipe-book-v4';
+// 极速秒开离线缓存 Service Worker（Stale-While-Revalidate：本地缓存毫秒级秒出 + 后台静默热更新）
+const CACHE = 'recipe-book-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const ASSETS = [
   './js/qr.js',
   './js/sync.js',
   './js/data/ingredients.js',
+  './js/data/ing-icons.js',
   './js/data/recipes.js',
   './js/data/illustrations.js',
   './js/views/list.js',
@@ -41,16 +42,18 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
-  // 网络优先、失败走离线缓存（保证发新版后刷新即可更新，断网仍能用）
+
+  // 缓存优先秒出（消除跨洋打开延迟），同时后台拉取最新版更新缓存
   e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request).then((m) => m || caches.match('./index.html')))
+    caches.open(CACHE).then(async (cache) => {
+      const cached = (await cache.match(e.request)) || (await cache.match(e.request, { ignoreSearch: true }));
+      const netFetch = fetch(e.request)
+        .then((res) => {
+          if (res && res.ok) cache.put(e.request, res.clone());
+          return res;
+        })
+        .catch(() => null);
+      return cached || (await netFetch) || cache.match('./index.html');
+    })
   );
 });

@@ -64,8 +64,8 @@ export function render(root) {
 
       <div class="section">
         <div class="stats-grid">
-          <a class="card stat-card" href="#/ref"><div class="num">${refCount}</div><div class="lbl">参考菜谱</div></a>
-          <a class="card stat-card" href="#/mine"><div class="num">${mineCount}</div><div class="lbl">我的菜谱</div></a>
+          <a class="card stat-card" href="#/mine"><div class="num">${mineCount}</div><div class="lbl">私房菜谱</div></a>
+          <a class="card stat-card" href="#/ref"><div class="num">${refCount}</div><div class="lbl">经典菜典</div></a>
           <div class="card stat-card"><div class="num">${logs.length}</div><div class="lbl">做菜次数</div></div>
         </div>
       </div>
@@ -109,7 +109,7 @@ export function render(root) {
           </label>
           <button class="mi" data-restore>
             <span class="e">🔄</span>
-            <span class="n">恢复内置参考菜谱<br><small class="muted">补回误删的内置菜谱，不会覆盖你修改过的内容</small></span>
+            <span class="n">恢复内置经典菜典<br><small class="muted">补回误删的内置菜典条目，不会覆盖你修改过的内容</small></span>
             <span class="arrow">›</span>
           </button>
         </div>
@@ -201,7 +201,7 @@ export function render(root) {
       }
     } else if (b.dataset.restore !== undefined) {
       const n = await restoreSeeds();
-      toast(n ? `已恢复 ${n} 道内置参考菜谱` : '内置参考菜谱都在，无需恢复');
+      toast(n ? `已恢复 ${n} 道经典菜典条目` : '经典菜典都在，无需恢复');
       draw();
     }
   };

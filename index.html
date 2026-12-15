@@ -10,19 +10,34 @@
   <meta name="theme-color" content="#fbf7f2">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="format-detection" content="telephone=no">
-  <link rel="manifest" href="manifest.webmanifest?v=2">
+  <link rel="manifest" href="manifest.webmanifest?v=3">
   <link rel="apple-touch-icon" href="icons/icon-180.png?v=2">
   <link rel="icon" type="image/png" href="icons/icon-192.png?v=2">
   <link rel="stylesheet" href="css/app.css">
+  <!-- 并行预加载首屏核心模块，消除网络串行等待 -->
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/store.js">
+  <link rel="modulepreload" href="js/db.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/sync.js">
+  <link rel="modulepreload" href="js/views/list.js">
+  <link rel="modulepreload" href="js/data/ingredients.js">
+  <link rel="modulepreload" href="js/data/ing-icons.js">
+  <link rel="modulepreload" href="js/data/illustrations.js">
   <title>张关刘recipe</title>
 </head>
 <body>
-  <main id="app"><div class="boot">正在打开…</div></main>
+  <main id="app">
+    <div class="page-head">
+      <h1>私房菜谱</h1>
+      <div class="sub">正在打开张关刘的厨房…</div>
+    </div>
+  </main>
   <nav id="tabbar">
-    <a href="#/ref" data-tab="ref"><span class="ti">📖</span><span>参考</span></a>
-    <a href="#/mine" data-tab="mine"><span class="ti">⭐</span><span>我的</span></a>
-    <a href="#/search" data-tab="search"><span class="ti">🔍</span><span>搜索</span></a>
-    <a href="#/more" data-tab="more"><span class="ti">☰</span><span>更多</span></a>
+    <a href="#/mine" data-tab="mine" class="on"><span class="ti">🍳</span><span>私房菜</span></a>
+    <a href="#/ref" data-tab="ref"><span class="ti">📚</span><span>经典菜典</span></a>
+    <a href="#/search" data-tab="search"><span class="ti">🧊</span><span>冰箱找菜</span></a>
+    <a href="#/more" data-tab="more"><span class="ti">🏡</span><span>厨房档案</span></a>
   </nav>
   <div id="sheet-root"></div>
   <div id="toast"></div>

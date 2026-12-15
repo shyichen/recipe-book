@@ -3,7 +3,7 @@ import { esc, fmtDur, fmtDate, thumbStyle, thumbText, toast, go, back, stars } f
 
 export function render(root, [id]) {
   const r = getRecipe(id);
-  if (!r) { root.innerHTML = `<div class="topbar"><button class="tb-btn icon" data-back>‹</button><h1></h1><span class="tb-btn"></span></div><div class="empty"><div class="big">🍽️</div>这道菜不存在或已被删除</div>`; root.querySelector('[data-back]').onclick = () => back('#/ref'); return; }
+  if (!r) { root.innerHTML = `<div class="topbar"><button class="tb-btn icon" data-back>‹</button><h1></h1><span class="tb-btn"></span></div><div class="empty"><div class="big">🍽️</div>这道菜不存在或已被删除</div>`; root.querySelector('[data-back]').onclick = () => back('#/mine'); return; }
 
   const main = r.ingredients.filter((i) => !isSeasoning(i.name));
   const season = r.ingredients.filter((i) => isSeasoning(i.name));
@@ -22,7 +22,7 @@ export function render(root, [id]) {
     <div class="d-title">${esc(r.name)}</div>
     ${r.desc ? `<div class="d-desc">${esc(r.desc)}</div>` : ''}
     <div class="d-meta">
-      <span class="badge">${r.source === 'ref' ? '📖 参考' : '⭐ 我的'}</span>
+      <span class="badge">${r.source === 'ref' ? '📚 经典菜典' : '🍳 私房配方'}</span>
       ${r.servings ? `<span class="badge">🍽 ${r.servings}人份</span>` : ''}
       ${t ? `<span class="badge time">⏱ 约${fmtDur(t)}</span>` : ''}
       <span class="badge">${r.steps.length}步</span>
@@ -48,7 +48,7 @@ export function render(root, [id]) {
         ${l.note ? `<div>${esc(l.note)}</div>` : ''}</div>`).join('')}</div></div>` : ''}
 
     <div class="d-actions">
-      ${r.source === 'ref' ? '<button class="btn block" data-copy>⭐ 复制到我的（再改成自己的口味）</button>' : ''}
+      ${r.source === 'ref' ? '<button class="btn block" data-copy>🍳 收入「私房菜谱」并按自家口味微调</button>' : ''}
       <button class="btn danger block" data-del>删除这道菜</button>
     </div>
   `;
@@ -57,11 +57,11 @@ export function render(root, [id]) {
   root.querySelector('[data-cook]').onclick = () => go('#/cook/' + r.id);
   root.querySelector('[data-copy]')?.addEventListener('click', async () => {
     const c = await copyToMine(r.id);
-    toast('已复制到“我的”');
+    toast('已收入「私房菜谱」，可按自家口味修改');
     go('#/edit/' + c.id);
   });
   root.querySelector('[data-del]').onclick = async () => {
-    if (!confirm(`确定删除「${r.name}」吗？${r.source === 'ref' ? '\n（内置菜谱以后可以在“更多”里恢复）' : ''}`)) return;
+    if (!confirm(`确定删除「${r.name}」吗？${r.source === 'ref' ? '\n（内置菜典条目以后可以在“厨房档案”里一键恢复）' : ''}`)) return;
     await deleteRecipe(r.id);
     toast('已删除');
     location.replace(r.source === 'ref' ? '#/ref' : '#/mine');

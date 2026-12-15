@@ -573,49 +573,149 @@ const RECIPES_ART = {
   ),
 };
 
-// ---------- 自定义新菜智能拼盘（根据食材和标签自动生成示意图） ----------
+// ---------- 智能菜品拼盘引擎（为扩充菜典及用户新建菜谱自动绘制对应器皿与食材造型） ----------
 function autoCompose(r) {
   const name = r.name || '家常菜';
   const rand = rng(name);
   const tags = (r.tags || []).join(',');
   const ings = (r.ingredients || []).map((i) => i.name).join(',');
   const all = name + ',' + tags + ',' + ings;
-  const isSoup = /汤|羹/.test(all);
-  const isNoodle = /面|粉/.test(all);
-  const isSpicy = /辣|川|湘|麻|水煮|豆瓣/.test(all);
 
+  const isClaypot = /煲|笃|砂锅|炖粉条|炖蘑菇/.test(name);
+  const isPorridgeOrSweet = /粥|银耳|莲子羹/.test(name);
+  const isSoup = !isClaypot && (/汤|羹/.test(name) || tags.includes('汤'));
+  const isWholeFish = /鲈鱼|黄鱼|鲫鱼|草鱼|鱼块|鱼头/.test(name) && !isSoup;
+  const isNoodle = /面|河粉|粉丝|蚂蚁上树/.test(name);
+  const isRice = /炒饭|煲仔饭/.test(name);
+  const isDumpling = /饺/.test(name);
+  const isSpicy = /辣|川|湘|麻|水煮|毛血旺|剁椒|干锅|夫妻肺片|口水鸡/.test(name + ',' + tags);
+  const isGolden = /金汤|咖喱|咸蛋黄|拔丝|菠萝|糖醋|锅包肉/.test(name);
+
+  let mood = isSpicy ? 'spicy' : (isSoup || isClaypot) ? 'soup' : isGolden ? 'gold' : /海鲜|虾|鱼|蟹|贝|花甲/.test(all) ? 'sea' : /素菜|凉菜/.test(tags) ? 'fresh' : 'warm';
   let layers = '';
-  if (isSoup) {
-    const broth = /番茄/.test(all) ? '#e85d38' : '#f7ebc6';
+
+  // 1. 选器皿与汤底/酱汁
+  if (isClaypot) {
+    const broth = /腌笃鲜|白菜|粉丝|豆腐/.test(name) ? '#f2ead6' : isSpicy ? '#b8321a' : '#9c4e1c';
+    layers += claypot(broth);
+  } else if (isPorridgeOrSweet) {
+    const broth = /银耳/.test(name) ? '#faefd4' : '#f7f3e6';
+    layers += soupBowl(broth, '#c9b38c');
+  } else if (isSoup) {
+    const broth = /番茄|罗宋/.test(name) ? '#e04f2a' : /鲫鱼|山药|白菜/.test(name) ? '#f7f5ec' : '#f7ebc6';
     layers += soupBowl(broth);
+  } else if (isWholeFish) {
+    layers += ovalPlate();
+    layers += saucePool(isSpicy ? '#c93318' : '#9c541c', 66, 36, 0.45);
+  } else if (/水煮|毛血旺|干锅/.test(name)) {
+    layers += darkBowl(isSpicy && /水煮|毛血旺/.test(name) ? '#b01e12' : '');
+    if (!/水煮|毛血旺/.test(name)) layers += saucePool('#9e3816', 56, 52, 0.48);
   } else {
-    layers += plate();
-    if (isSpicy) layers += saucePool('#c93b1b', 54, 50, 0.45);
-    else if (/红烧|酱|蚝油|可乐|焖/.test(all)) layers += saucePool('#7d3514', 54, 50, 0.48);
+    layers += /青椒|白灼|清炒|虾仁|豌豆/.test(name) ? blueRimPlate() : plate();
+    if (isGolden) layers += saucePool('#e68a1e', 55, 50, 0.48);
+    else if (isSpicy) layers += saucePool('#c93418', 54, 50, 0.44);
+    else if (/红烧|酱|蚝油|豉|焖|烧|卤|啤酒/.test(name)) layers += saucePool('#7a3414', 54, 50, 0.52);
   }
 
-  if (isNoodle) layers += strips(rand, 20, ['#fff4d2', '#f2de9e'], 48, 4.2, 38);
-  if (/西兰花/.test(all)) layers += ringCoords(5, 32, 0.2).map(([x, y, a]) => broccoliFloret(x, y, a)).join('');
-  else if (/菜|瓜|豆|椒|笋|藕|菠|韭/.test(all)) layers += strips(rand, 16, ['#37b24d', '#51cf66'], 34, 5.5, 38);
+  // 2. 主体食材造型
+  if (isWholeFish) {
+    layers += `<g transform="translate(160 120) rotate(-12)">
+      <path d="M-64 0 C-40 -22, 22 -22, 50 -4 L68 -14 L63 0 L68 14 L50 4 C22 22, -40 22, -64 0 Z" fill="${/黄鱼/.test(name) ? '#cfa048' : '#9aa6b2'}" stroke="#5c6670" stroke-width="1.3"/>
+      <circle cx="-46" cy="-3" r="3" fill="#fff"/><circle cx="-46" cy="-3" r="1.5" fill="#222"/>
+    </g>`;
+    if (/剁椒/.test(name)) layers += chiliRings(rand, 18, 36);
+  } else if (isDumpling) {
+    layers += `<circle cx="160" cy="120" r="54" fill="#e8b45a" opacity="0.45"/>`;
+    layers += ringCoords(7, 32, 0.2).concat([[160, 120, 15]]).map(([x, y, a]) =>
+      `<path d="M-15 4 A15 12 0 0 1 15 4 Q0 10 -15 4 Z" transform="translate(${f(x)} ${f(y)}) rotate(${a + 90})" fill="#fff6dc" stroke="#d49b38" stroke-width="1.3"/>`
+    ).join('');
+  } else if (isRice) {
+    layers += `<circle cx="160" cy="120" r="54" fill="#f7ebd2"/>`;
+    for (let i = 0; i < 45; i++) {
+      const a = rand() * 6.28, d = Math.sqrt(rand()) * 46;
+      const x = f(160 + Math.cos(a) * d), y = f(120 + Math.sin(a) * d);
+      layers += `<ellipse cx="${x}" cy="${y}" rx="3.8" ry="2" fill="${i % 3 === 0 ? '#ffd43b' : '#ffffff'}"/>`;
+    }
+    if (/腊/.test(all)) {
+      layers += ringCoords(6, 26, 0.3).map(([x, y, a]) => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="9" ry="5.5" transform="rotate(${a} ${f(x)} ${f(y)})" fill="#9e2424"/>`).join('');
+    }
+  } else if (isPorridgeOrSweet) {
+    if (/银耳/.test(all)) {
+      layers += ringCoords(5, 24, 0.2).map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="13" fill="#fffdf5" opacity="0.82"/>`).join('');
+      layers += ringCoords(5, 32, 0.8).map(([x, y]) => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="6" ry="4.2" fill="#b82525"/>`).join('');
+    } else {
+      layers += ringCoords(5, 26, 0.4).map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="7" fill="#362c28"/>`).join('');
+      layers += strips(rand, 10, ['#c98a6b'], 22, 3.5, 32);
+    }
+  } else {
+    if (isNoodle) layers += strips(rand, 22, [/河粉|粉丝/.test(all) ? '#f8f9fa' : '#f5d47a', '#edd082'], 48, /河粉/.test(all) ? 6 : 3.8, 40);
+    if (/年糕/.test(all)) {
+      layers += ringCoords(6, 30, 0.2).map(([x, y, a]) => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="12" ry="7" transform="rotate(${a} ${f(x)} ${f(y)})" fill="#fffdf7" stroke="#d9cdb8" stroke-width="1"/>`).join('');
+    }
+    if (/西兰花/.test(all)) layers += ringCoords(6, 32, 0.2).map(([x, y, a]) => broccoliFloret(x, y, a)).join('');
+    else if (/花菜/.test(all)) {
+      layers += ringCoords(6, 30, 0.2).map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="10" fill="#fff9db" stroke="#dfd2a8" stroke-width="1"/>`).join('');
+    } else if (/菜|瓜|豆|椒|笋|芦笋|茭白|秋葵|菠|韭|蒜薹|芹|莴/.test(all)) {
+      layers += strips(rand, 16, ['#37b24d', '#51cf66', '#74c69d'], 34, 5.5, 38);
+    }
+    if (/藕|山药/.test(all)) {
+      layers += ringCoords(5, 30, 0.3).map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="10" fill="#f5ebe2" stroke="#bfa896" stroke-width="1"/>`).join('');
+    }
+    if (/土豆|红薯|芋头|南瓜/.test(all)) {
+      const col = /红薯|南瓜/.test(all) ? '#f08c00' : /芋头/.test(all) ? '#d9cfc5' : '#ebba34';
+      layers += ringCoords(5, 29, 0.5).map(([x, y, a]) => `<rect x="${f(x - 9)}" y="${f(y - 8)}" width="18" height="16" rx="4" transform="rotate(${a} ${f(x)} ${f(y)})" fill="${col}"/>`).join('');
+    }
+    if (/茄子/.test(all)) {
+      layers += ringCoords(5, 30, 0.4).map(([x, y, a]) => `<rect x="${f(x - 12)}" y="${f(y - 5)}" width="24" height="10" rx="3" transform="rotate(${a} ${f(x)} ${f(y)})" fill="#5f2568"/>`).join('');
+    }
+    if (/玉米/.test(all)) layers += garlicBits(rand, 28, 38, true);
 
-  if (/虾/.test(all)) layers += ringCoords(5, 30, 0.3).map(([x, y, a]) => prawn(x, y, a + 80)).join('');
-  else if (/肉|排骨|鸡|牛|羊|鸭/.test(all)) layers += ringCoords(5, 28, 0.5).map(([x, y, a]) => braisedCube(x, y, a * 0.2, /排骨/.test(all))).join('');
+    if (/螃蟹/.test(all)) {
+      layers += ringCoords(4, 24, 0.4).map(([x, y, a]) => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="15" ry="10" transform="rotate(${a} ${f(x)} ${f(y)})" fill="#eb4d23" stroke="#a62808" stroke-width="1.1"/>`).join('');
+    } else if (/扇贝|花甲/.test(all)) {
+      layers += ringCoords(6, 33, 0).map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="12" fill="#edd6be" stroke="#a88462" stroke-width="1.1"/><circle cx="${f(x)}" cy="${f(y)}" r="5" fill="#ff793f"/>`).join('');
+    } else if (/三文鱼/.test(all)) {
+      layers += `<rect x="132" y="102" width="56" height="34" rx="7" transform="rotate(-12 160 120)" fill="#ff6b4a" stroke="#c93b1e" stroke-width="1.2"/>`;
+    } else if (/带鱼/.test(all)) {
+      layers += [-18, 0, 18].map((dy) => `<rect x="128" y="${113 + dy}" width="64" height="13" rx="3" transform="rotate(-15 160 120)" fill="#c98236" stroke="#8a4f14" stroke-width="1"/>`).join('');
+    } else if (/虾/.test(all)) {
+      layers += ringCoords(5, 30, 0.3).map(([x, y, a]) => prawn(x, y, a + 80, /虾仁/.test(all) ? '#ff8787' : '#ff6b4a')).join('');
+    } else if (/鱿鱼/.test(all)) {
+      layers += strips(rand, 14, ['#f8f0f4', '#e9dce3'], 28, 6.5, 34);
+    }
 
-  if (/豆腐/.test(all)) {
-    layers += ringCoords(5, 26, 0.4).map(([x, y]) => `<rect x="${f(x - 10)}" y="${f(y - 9)}" width="20" height="18" rx="3.5" fill="#fff9eb" stroke="#e6d5b8" stroke-width="1"/>`).join('');
+    if (/狮子头/.test(name)) {
+      layers += [[-20, -14], [20, -14], [-18, 18], [20, 18]].map(([dx, dy]) => `<circle cx="${160 + dx}" cy="${120 + dy}" r="16" fill="#8f3218" stroke="#5c1b0a" stroke-width="1.2"/>`).join('');
+    } else if (/东坡肉/.test(name)) {
+      layers += [[-18, -16], [18, -16], [-18, 16], [18, 16]].map(([dx, dy]) => `<rect x="${146 + dx}" y="${106 + dy}" width="28" height="26" rx="5" fill="#8a2412" stroke="#521005" stroke-width="1.2"/>`).join('');
+    } else if (/肉|排骨|鸡|牛|羊|鸭|猪|肝|胗|培根|腊|火腿|午餐肉/.test(all)) {
+      if (/丝|柳|片|肥牛|肝|腊/.test(name + ',' + ings)) {
+        layers += strips(rand, 14, ['#9e4724', '#b55d35', '#7d3116'], 30, 6, 34);
+      } else {
+        layers += ringCoords(5, 28, 0.5).map(([x, y, a]) => braisedCube(x, y, a * 0.2, /排骨/.test(all))).join('');
+      }
+    }
+
+    if (/豆腐|豆干|腐竹|鸭血/.test(all)) {
+      const tCol = /鸭血/.test(all) ? '#6e191e' : /豆干/.test(all) ? '#9c5a2e' : /腐竹/.test(all) ? '#ebbf57' : '#fff9eb';
+      layers += ringCoords(5, 26, 0.4).map(([x, y, a]) => `<rect x="${f(x - 10)}" y="${f(y - 8)}" width="20" height="16" rx="3.5" transform="rotate(${a * 0.3} ${f(x)} ${f(y)})" fill="${tCol}" stroke="rgba(0,0,0,.15)" stroke-width="1"/>`).join('');
+    }
+    if (/番茄/.test(all)) layers += ringCoords(4, 30, 0.1).map(([x, y, a]) => tomatoWedge(x, y, a, 0.85)).join('');
+    if (/蛋/.test(all) && !/咸鸭蛋/.test(all)) {
+      if (/皮蛋/.test(all)) layers += ringCoords(5, 32, 0.3).map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="8" fill="#332a26"/>`).join('');
+      else layers += ringCoords(4, 26, 0.8).map(([x, y, a]) => eggPuff(x, y, 0.82, a)).join('');
+    }
+    if (/木耳|香菇|菇|海带|紫菜/.test(all)) layers += ringCoords(4, 30, 1.2).map(([x, y, a]) => woodEar(x, y, a, 0.88)).join('');
+    if (/花生|腰果|松子/.test(all)) layers += garlicBits(rand, 12, 36, true);
   }
-  if (/番茄|西红柿/.test(all)) layers += ringCoords(4, 30, 0.1).map(([x, y, a]) => tomatoWedge(x, y, a, 0.88)).join('');
-  if (/蛋/.test(all)) layers += ringCoords(4, 26, 0.8).map(([x, y, a]) => eggPuff(x, y, 0.85, a)).join('');
-  if (/木耳|菇/.test(all)) layers += ringCoords(4, 30, 1.2).map(([x, y, a]) => woodEar(x, y, a, 0.9)).join('');
 
-  // 如果什么常见词都没命中，画一盘温馨的什锦小炒
-  if (!/面|粉|西兰花|菜|瓜|豆|椒|笋|藕|菠|韭|虾|肉|排骨|鸡|牛|羊|鸭|豆腐|番茄|西红柿|蛋|木耳|菇/.test(all)) {
+  if (!layers.includes('<path') && !layers.includes('<rect') && !layers.includes('<ellipse')) {
     layers += strips(rand, 18, ['#e09f3e', '#40c057', '#d9534f'], 34, 5.5, 38);
   }
 
-  if (isSpicy) layers += chiliRings(rand, 6, 40);
-  layers += scallions(rand, 8, 36) + (isSoup ? '' : glossOverlay());
-  return wrapSvg(isSpicy ? 'spicy' : isSoup ? 'soup' : 'warm', layers, isSoup ? steam() : '');
+  if (isSpicy) layers += chiliRings(rand, 6, 40, /干辣椒/.test(ings));
+  layers += scallions(rand, 8, 36) + ((isSoup || isClaypot || isPorridgeOrSweet) ? '' : glossOverlay());
+  return wrapSvg(mood, layers, (isSoup || isClaypot || isPorridgeOrSweet || /蒸/.test(name)) ? steam() : '');
 }
 
 const urlCache = new Map();

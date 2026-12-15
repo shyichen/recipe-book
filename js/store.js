@@ -1,25 +1,66 @@
 import { db, kvGet, kvSet } from './db.js';
-import { SEED_RECIPES, SEED_VERSION } from './data/recipes.js';
-import { CATALOG, CATEGORIES, SEASON_CATS } from './data/ingredients.js';
+import { CATALOG, SEASON_CATS } from './data/ingredients.js';
+import { getIngredientSvg } from './data/ing-icons.js';
 
 export const state = {
-  recipes: [],         // 全部菜谱（参考 + 我的）
+  userRecipes: [],     // 仅存用户「私房菜谱」及被用户编辑过的菜典条目（保持本地库与云同步极速轻量）
+  recipes: [],         // 合并后的完整可见菜谱（私房菜谱 + 经典菜典）
   logs: [],            // 做菜记录
   usage: {},           // 食材使用次数 { 名称: 次数 }
   customIng: [],       // 自定义食材 [{name, cat, unit}]
   pantry: [],          // “冰箱里有什么”上次勾选
   pantryUpdatedAt: 0,  // 冰箱食材清单更新时间
-  deleted: { recipes: {}, logs: {} }, // 删除墓碑 { id: deletedAt }，用于多设备同步删除
+  deleted: { recipes: {}, logs: {} }, // 删除墓碑 { id: deletedAt }
 };
+
+let seedCatalog = [];
+let seedPromise = null;
 
 let localChangeHook = null;
 export function setOnLocalChange(fn) { localChangeHook = fn; }
 function notifyLocalChange() { if (localChangeHook) localChangeHook(); }
 
+export const isUntouchedRef = (r) => r && r.source === 'ref' && r.updatedAt === r.createdAt;
+export const effectiveRecipeTime = (r) => (isUntouchedRef(r) ? 1000 : (r.updatedAt || r.createdAt || 0));
+
+function rebuildCombinedRecipes() {
+  const userMap = new Map();
+  for (const r of state.userRecipes) {
+    const dt = state.deleted.recipes[r.id] || 0;
+    if (dt >= effectiveRecipeTime(r) && dt > 0) continue;
+    userMap.set(r.id, r);
+  }
+  const combined = [...userMap.values()];
+  for (const sr of seedCatalog) {
+    if (userMap.has(sr.id)) continue;
+    const dt = state.deleted.recipes[sr.id] || 0;
+    if (dt >= 1000) continue;
+    combined.push(sr);
+  }
+  state.recipes = combined;
+}
+
+/** 按需异步加载 150 道经典菜典（不阻塞首屏「私房菜谱」秒开） */
+export function ensureSeeds() {
+  if (seedCatalog.length) return Promise.resolve(seedCatalog);
+  if (!seedPromise) {
+    seedPromise = import('./data/recipes.js').then((mod) => {
+      seedCatalog = mod.SEED_RECIPES.map((r, i) => ({
+        ...r,
+        source: 'ref',
+        createdAt: 1000 + i,
+        updatedAt: 1000 + i,
+      }));
+      rebuildCombinedRecipes();
+      return seedCatalog;
+    });
+  }
+  return seedPromise;
+}
+
 export async function init() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  await seed();
-  const [recipes, logs, usage, customIng, pantry, pantryUpdatedAt, deleted] = await Promise.all([
+  const [rawRecipes, logs, usage, customIng, pantry, pantryUpdatedAt, deleted] = await Promise.all([
     db.all('recipes'),
     db.all('logs'),
     kvGet('usage', {}),
@@ -28,7 +69,15 @@ export async function init() {
     kvGet('pantryUpdatedAt', 0),
     kvGet('deleted', { recipes: {}, logs: {} }),
   ]);
-  state.recipes = recipes;
+
+  const userOnly = [];
+  const legacyUntouchedIds = [];
+  for (const r of rawRecipes) {
+    if (isUntouchedRef(r)) legacyUntouchedIds.push(r.id);
+    else userOnly.push(r);
+  }
+
+  state.userRecipes = userOnly;
   state.logs = logs;
   state.usage = usage || {};
   state.customIng = customIng || [];
@@ -36,41 +85,36 @@ export async function init() {
   state.pantryUpdatedAt = pantryUpdatedAt || 0;
   state.deleted = { recipes: { ...(deleted?.recipes || {}) }, logs: { ...(deleted?.logs || {}) } };
   lookupCache = null;
+  rebuildCombinedRecipes();
+
+  // 后台清理旧版曾写入本地库的未修改内置菜谱，减轻本地存储负担
+  if (legacyUntouchedIds.length) {
+    setTimeout(() => { legacyUntouchedIds.forEach((id) => db.del('recipes', id).catch(() => {})); }, 300);
+  }
 }
 
-async function seed(force = false) {
-  const v = await kvGet('seedVersion', 0);
-  if (v >= SEED_VERSION && !force) return 0;
-  const seeded = new Set(force ? [] : await kvGet('seededIds', []));
-  const existing = new Set((await db.all('recipes')).map((r) => r.id));
-  const now = Date.now();
-  const toAdd = SEED_RECIPES.filter((r) => !seeded.has(r.id) && !existing.has(r.id)).map((r, i) => ({
-    ...r,
-    source: 'ref',
-    // 首次自动初始化使用基准时间戳，避免覆盖另一台设备已编辑的参考菜谱；手动恢复时用最新时间戳
-    createdAt: force ? now + i : 1000 + i,
-    updatedAt: force ? now + i + 1 : 1000 + i,
-  }));
-  if (toAdd.length) await db.putMany('recipes', toAdd);
-  SEED_RECIPES.forEach((r) => seeded.add(r.id));
-  await kvSet('seededIds', [...seeded]);
-  await kvSet('seedVersion', SEED_VERSION);
-  return toAdd.length;
-}
-
-/** 恢复被删掉的内置参考菜谱（不会覆盖已修改的） */
+/** 恢复被删掉的内置经典菜典（不会覆盖已修改的） */
 export async function restoreSeeds() {
-  const beforeIds = new Set(state.recipes.map((r) => r.id));
-  const n = await seed(true);
-  state.recipes = await db.all('recipes');
-  if (n > 0) {
-    for (const r of state.recipes) {
-      if (!beforeIds.has(r.id)) delete state.deleted.recipes[r.id];
+  await ensureSeeds();
+  const activeIds = new Set(state.recipes.map((r) => r.id));
+  const now = Date.now();
+  const toRestore = [];
+  for (let i = 0; i < seedCatalog.length; i++) {
+    const sr = seedCatalog[i];
+    if (!activeIds.has(sr.id)) {
+      delete state.deleted.recipes[sr.id];
+      toRestore.push({ ...sr, createdAt: 1000 + i, updatedAt: now + i });
     }
-    await kvSet('deleted', state.deleted);
+  }
+  if (toRestore.length) {
+    await Promise.all([db.putMany('recipes', toRestore), kvSet('deleted', state.deleted)]);
+    const map = new Map(state.userRecipes.map((r) => [r.id, r]));
+    toRestore.forEach((r) => map.set(r.id, r));
+    state.userRecipes = [...map.values()];
+    rebuildCombinedRecipes();
     notifyLocalChange();
   }
-  return n;
+  return toRestore.length;
 }
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -91,8 +135,9 @@ export async function saveRecipe(r) {
   const rec = { ...r, id: r.id || uid(), source: r.source || 'mine', createdAt, updatedAt };
   delete state.deleted.recipes[rec.id];
   await Promise.all([db.put('recipes', rec), kvSet('deleted', state.deleted)]);
-  const i = state.recipes.findIndex((x) => x.id === rec.id);
-  if (i >= 0) state.recipes[i] = rec; else state.recipes.push(rec);
+  const i = state.userRecipes.findIndex((x) => x.id === rec.id);
+  if (i >= 0) state.userRecipes[i] = rec; else state.userRecipes.push(rec);
+  rebuildCombinedRecipes();
   if (isNew) bumpUsage(rec.ingredients.map((x) => x.name), false);
   notifyLocalChange();
   return rec;
@@ -101,7 +146,8 @@ export async function saveRecipe(r) {
 export async function deleteRecipe(id) {
   state.deleted.recipes[id] = Date.now();
   await Promise.all([db.del('recipes', id), kvSet('deleted', state.deleted)]);
-  state.recipes = state.recipes.filter((r) => r.id !== id);
+  state.userRecipes = state.userRecipes.filter((r) => r.id !== id);
+  rebuildCombinedRecipes();
   notifyLocalChange();
 }
 
@@ -156,15 +202,10 @@ export function setPantry(list) {
   notifyLocalChange();
 }
 
-// ---------- 云端双向合并（记录级合并，支持离线并发修改与删除墓碑） ----------
-export const effectiveRecipeTime = (r) => (
-  r.source === 'ref' && r.updatedAt === r.createdAt ? 1000 : (r.updatedAt || r.createdAt || 0)
-);
-
+// ---------- 云端双向合并（仅同步私房菜谱与菜典个性化修改，零冗余流量） ----------
 export async function mergeRemoteData(remote) {
   if (!remote || typeof remote !== 'object') return { changedLocal: false, needPush: true };
 
-  // 1. 合并删除墓碑
   const delRec = { ...state.deleted.recipes };
   for (const [id, ts] of Object.entries(remote.deleted?.recipes || {})) {
     delRec[id] = Math.max(delRec[id] || 0, Number(ts) || 0);
@@ -174,15 +215,16 @@ export async function mergeRemoteData(remote) {
     delLog[id] = Math.max(delLog[id] || 0, Number(ts) || 0);
   }
 
-  // 2. 合并菜谱
-  const localRecMap = new Map(state.recipes.map((r) => [r.id, r]));
-  const remoteRecList = Array.isArray(remote.recipes) ? remote.recipes : [];
+  const localRecMap = new Map(state.userRecipes.map((r) => [r.id, r]));
+  const rawRemoteList = Array.isArray(remote.recipes) ? remote.recipes : [];
+  const remoteRecList = rawRemoteList.filter((r) => !isUntouchedRef(r));
+  const hadUntouchedInRemote = remoteRecList.length !== rawRemoteList.length;
   const remoteRecMap = new Map(remoteRecList.map((r) => [r.id, r]));
   const allRecIds = new Set([...localRecMap.keys(), ...remoteRecMap.keys()]);
 
-  const mergedRecipes = [];
+  const mergedUserRecipes = [];
   let changedLocal = false;
-  let needPush = false;
+  let needPush = hadUntouchedInRemote;
 
   for (const id of allRecIds) {
     const loc = localRecMap.get(id);
@@ -193,16 +235,13 @@ export async function mergeRemoteData(remote) {
       win = rt > lt ? rem : loc;
       if (rt > lt) changedLocal = true;
       else if (lt > rt) needPush = true;
-    } else if (rem) {
-      win = rem;
     } else {
-      win = loc;
+      win = rem || loc;
     }
 
     const wt = effectiveRecipeTime(win);
     const dt = delRec[id] || 0;
     if (dt >= wt && dt > 0) {
-      // 该菜谱已被删除
       if (loc) changedLocal = true;
       if (rem) needPush = true;
       continue;
@@ -210,10 +249,14 @@ export async function mergeRemoteData(remote) {
     if (dt > 0 && wt > dt) delete delRec[id];
     if (!loc && rem) changedLocal = true;
     if (loc && !rem) needPush = true;
-    mergedRecipes.push(win);
+    mergedUserRecipes.push(win);
   }
 
-  // 3. 合并做菜记录
+  // 检查远端新增的删除墓碑（针对未曾修改过的内置菜典条目）
+  for (const [id, ts] of Object.entries(delRec)) {
+    if ((state.deleted.recipes[id] || 0) < ts) changedLocal = true;
+  }
+
   const localLogMap = new Map(state.logs.map((l) => [l.id, l]));
   const remoteLogList = Array.isArray(remote.logs) ? remote.logs : [];
   const remoteLogMap = new Map(remoteLogList.map((l) => [l.id, l]));
@@ -245,7 +288,6 @@ export async function mergeRemoteData(remote) {
     mergedLogs.push(win);
   }
 
-  // 4. 合并自定义食材、词频与冰箱清单
   const mergedCustom = [...state.customIng];
   for (const c of remote.customIng || []) {
     if (c?.name && !mergedCustom.some((x) => x.name === c.name)) {
@@ -271,17 +313,15 @@ export async function mergeRemoteData(remote) {
     needPush = true;
   }
 
-  // 墓碑差异检测
   if (Object.keys(delRec).length !== Object.keys(remote.deleted?.recipes || {}).length) needPush = true;
   if (Object.keys(delLog).length !== Object.keys(remote.deleted?.logs || {}).length) needPush = true;
 
-  // 5. 落盘本地 IndexedDB
   if (changedLocal || Object.keys(delRec).length !== Object.keys(state.deleted.recipes).length || Object.keys(delLog).length !== Object.keys(state.deleted.logs).length) {
-    const mergedRecIds = new Set(mergedRecipes.map((r) => r.id));
-    for (const old of state.recipes) {
+    const mergedRecIds = new Set(mergedUserRecipes.map((r) => r.id));
+    for (const old of state.userRecipes) {
       if (!mergedRecIds.has(old.id)) await db.del('recipes', old.id);
     }
-    if (mergedRecipes.length) await db.putMany('recipes', mergedRecipes);
+    if (mergedUserRecipes.length) await db.putMany('recipes', mergedUserRecipes);
 
     const mergedLogIds = new Set(mergedLogs.map((l) => l.id));
     for (const old of state.logs) {
@@ -289,7 +329,7 @@ export async function mergeRemoteData(remote) {
     }
     if (mergedLogs.length) await db.putMany('logs', mergedLogs);
 
-    state.recipes = mergedRecipes;
+    state.userRecipes = mergedUserRecipes;
     state.logs = mergedLogs;
     state.customIng = mergedCustom;
     state.usage = mergedUsage;
@@ -297,6 +337,7 @@ export async function mergeRemoteData(remote) {
     state.pantryUpdatedAt = mergedPantryTs;
     state.deleted = { recipes: delRec, logs: delLog };
     lookupCache = null;
+    rebuildCombinedRecipes();
 
     await Promise.all([
       kvSet('customIng', state.customIng),
@@ -310,10 +351,10 @@ export async function mergeRemoteData(remote) {
   return { changedLocal, needPush };
 }
 
-// ---------- 食材库 ----------
+// ---------- 食材库与精准矢量小图标 ----------
 export function allIngredients() {
   const names = new Set(CATALOG.map((x) => x.name));
-  const custom = state.customIng.filter((x) => !names.has(x.name)).map((x) => ({ emoji: '', py: '', ini: '', ...x }));
+  const custom = state.customIng.filter((x) => !names.has(x.name)).map((x) => ({ py: '', ini: '', ...x }));
   return [...CATALOG, ...custom];
 }
 
@@ -323,12 +364,14 @@ export function ingInfo(name) {
     lookupCache = new Map();
     allIngredients().forEach((x) => lookupCache.set(x.name, x));
   }
-  return lookupCache.get(name) || { name, cat: 'other', unit: '适量', emoji: '', py: '', ini: '' };
+  return lookupCache.get(name) || { name, cat: 'other', unit: '适量', py: '', ini: '' };
 }
+
 export function ingEmoji(name) {
   const info = ingInfo(name);
-  return info.emoji || (CATEGORIES.find((c) => c.key === info.cat) || {}).emoji || '•';
+  return getIngredientSvg(name, info.cat);
 }
+
 export const isSeasoning = (name) => SEASON_CATS.has(ingInfo(name).cat);
 
 export function searchIngredients(q) {
@@ -362,9 +405,12 @@ export function matchRecipe(r, q) {
 
 // ---------- 备份 ----------
 export async function exportData() {
+  await ensureSeeds();
   return {
-    app: 'recipe-book', version: 2, exportedAt: new Date().toISOString(),
-    recipes: await db.all('recipes'), logs: await db.all('logs'),
+    app: 'recipe-book', version: 3, exportedAt: new Date().toISOString(),
+    recipes: state.recipes,
+    userRecipes: state.userRecipes,
+    logs: await db.all('logs'),
     kv: { usage: state.usage, customIng: state.customIng, pantry: state.pantry, pantryUpdatedAt: state.pantryUpdatedAt, deleted: state.deleted },
   };
 }
@@ -372,10 +418,11 @@ export async function exportData() {
 export async function importData(data) {
   if (!data || data.app !== 'recipe-book' || !Array.isArray(data.recipes)) throw new Error('不是本应用导出的备份文件');
   const now = Date.now();
-  const recs = data.recipes.map((r, i) => ({ ...r, updatedAt: Math.max(r.updatedAt || 0, now + i) }));
+  const srcList = Array.isArray(data.userRecipes) ? data.userRecipes : data.recipes.filter((r) => !isUntouchedRef(r));
+  const recs = srcList.map((r, i) => ({ ...r, updatedAt: Math.max(r.updatedAt || 0, now + i) }));
   recs.forEach((r) => delete state.deleted.recipes[r.id]);
-  await db.putMany('recipes', recs);
-  if (Array.isArray(data.logs)) {
+  if (recs.length) await db.putMany('recipes', recs);
+  if (Array.isArray(data.logs) && data.logs.length) {
     data.logs.forEach((l) => delete state.deleted.logs[l.id]);
     await db.putMany('logs', data.logs);
   }
@@ -389,6 +436,7 @@ export async function importData(data) {
     await kvSet('customIng', custom);
   }
   await init();
+  await ensureSeeds();
   notifyLocalChange();
-  return data.recipes.length;
+  return recs.length;
 }

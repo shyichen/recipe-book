@@ -1,59 +1,65 @@
-import { init } from './store.js';
+import { init, ensureSeeds } from './store.js';
 import { initSync, connectSync } from './sync.js';
 import { toast } from './ui.js';
 import * as listView from './views/list.js';
-import * as detailView from './views/detail.js';
-import * as editView from './views/edit.js';
-import * as cookView from './views/cook.js';
-import * as searchView from './views/search.js';
-import * as moreView from './views/more.js';
 
+// 次级页面按需动态加载，保证首屏「私房菜谱」极速秒开
 const routes = [
-  { re: /^#\/(ref|mine)$/, view: listView, tab: (m) => m[1] },
-  { re: /^#\/r\/([\w-]+)$/, view: detailView },
-  { re: /^#\/edit\/([\w-]+)$/, view: editView, hideTabs: true },
-  { re: /^#\/cook\/([\w-]+)$/, view: cookView, hideTabs: true },
-  { re: /^#\/search$/, view: searchView, tab: () => 'search' },
-  { re: /^#\/more$/, view: moreView, tab: () => 'more' },
+  { re: /^#\/(mine|ref)$/, load: () => Promise.resolve(listView), tab: (m) => m[1], needSeeds: (m) => m[1] === 'ref' },
+  { re: /^#\/r\/([\w-]+)$/, load: () => import('./views/detail.js'), needSeeds: () => true },
+  { re: /^#\/edit\/([\w-]+)$/, load: () => import('./views/edit.js'), hideTabs: true, needSeeds: (m) => m[1] !== 'new' },
+  { re: /^#\/cook\/([\w-]+)$/, load: () => import('./views/cook.js'), hideTabs: true, needSeeds: () => true },
+  { re: /^#\/search$/, load: () => import('./views/search.js'), tab: () => 'search', needSeeds: () => true },
+  { re: /^#\/more$/, load: () => import('./views/more.js'), tab: () => 'more', needSeeds: () => true },
 ];
 
 const app = document.getElementById('app');
 const scrollMem = {};
 let cleanup = null;
 let currentHash = null;
-let lastTab = 'ref';
+let lastTab = 'mine';
+let navSeq = 0;
 window.__navCount = 0;
 
-function route({ preserveScroll = false } = {}) {
-  const hash = location.hash || '#/ref';
+async function route({ preserveScroll = false } = {}) {
+  const hash = location.hash || '#/mine';
   let match = null, r = null;
   for (const x of routes) { match = hash.match(x.re); if (match) { r = x; break; } }
-  if (!r) { location.replace('#/ref'); return; }
+  if (!r) { location.replace('#/mine'); return; }
 
+  const mySeq = ++navSeq;
   const prevY = window.scrollY;
   if (currentHash && !preserveScroll) scrollMem[currentHash] = prevY;
-  if (cleanup) { try { cleanup(); } catch (e) { console.error(e); } cleanup = null; }
-  currentHash = hash;
-  if (!preserveScroll) window.__navCount++;
 
   if (r.tab) lastTab = r.tab(match);
   document.querySelectorAll('#tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === lastTab));
   document.body.classList.toggle('no-tabbar', !!r.hideTabs);
 
-  const root = document.createElement('div');
-  app.replaceChildren(root);
   try {
-    cleanup = r.view.render(root, match.slice(1)) || null;
+    const [view] = await Promise.all([
+      r.load(),
+      r.needSeeds && r.needSeeds(match) ? ensureSeeds() : Promise.resolve(),
+    ]);
+    if (mySeq !== navSeq) return; // 已被更新的导航取代
+
+    if (cleanup) { try { cleanup(); } catch (e) { console.error(e); } cleanup = null; }
+    currentHash = hash;
+    if (!preserveScroll) window.__navCount++;
+
+    const root = document.createElement('div');
+    app.replaceChildren(root);
+    cleanup = view.render(root, match.slice(1)) || null;
+    window.scrollTo(0, preserveScroll ? prevY : (scrollMem[hash] || 0));
   } catch (e) {
     console.error(e);
-    root.innerHTML = `<div class="empty"><div class="big">😵</div>页面出错了：${String(e.message || e)}</div>`;
+    if (mySeq === navSeq) {
+      app.innerHTML = `<div class="empty"><div class="big">😵</div>页面加载出错：${String(e.message || e)}</div>`;
+    }
   }
-  window.scrollTo(0, preserveScroll ? prevY : (scrollMem[hash] || 0));
 }
 
-// 远端同步拉取到新数据后自动静默刷新界面（不打断正在编辑、做菜计时或打开的弹窗）
 function refreshOnRemoteSync() {
-  const h = location.hash || '#/ref';
+  const h = location.hash || '#/mine';
   if (h.startsWith('#/edit/') || h.startsWith('#/cook/')) return;
   if (document.querySelector('#sheet-root .sheet')) return;
   route({ preserveScroll: true });
@@ -67,13 +73,18 @@ document.getElementById('tabbar').addEventListener('click', (e) => {
 window.addEventListener('hashchange', () => route());
 
 init().then(async () => {
-  // 检查是否通过扫码配对链接 #p=<gistId>.<token> 打开
   const initialHash = location.hash || '';
   const isPairLink = /^#(p|pair)=/.test(initialHash);
   if (isPairLink) {
     history.replaceState(null, '', '#/more');
+  } else if (!initialHash || initialHash === '#' || initialHash === '#/') {
+    history.replaceState(null, '', '#/mine');
   }
-  route();
+
+  // 先立即渲染首屏，再后台预热菜典与云同步
+  await route();
+  setTimeout(() => { ensureSeeds().catch(() => {}); }, 40);
+
   await initSync(refreshOnRemoteSync);
   if (isPairLink) {
     toast('正在连接两人云同步…');
